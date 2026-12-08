@@ -4,12 +4,14 @@ local Workspace = game:GetService("Workspace")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
+local TextChatService = game:GetService("TextChatService")
 
 pcall(function() setfpscap(40) end)
 
 local LocalPlayer = Players.LocalPlayer
-local AutoGunEnabled = true      -- Phím E: Bật Auto Gun | Phím T: Tắt Auto Gun
-local TargetPlayersEnabled = true -- Phím N: Bật bắn người | Phím K: Tắt bắn người
+local TargetNpcsEnabled = true    -- Phím 1: Bật/Tắt bắn quái
+local TargetPlayersEnabled = true -- Phím 2: Bật/Tắt bắn người
+local ObservationRadius = 10000   -- Mặc định 10000; gõ chat ob=<số> hoặc ob=inf để đổi
 
 local function GetGuiParent()
 	local ok, res = pcall(function()
@@ -34,87 +36,118 @@ screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = guiParent
 
-local banner = Instance.new("Frame")
-banner.Name = "Banner"
-banner.Size = UDim2.new(0, 220, 0, 38)
-banner.Position = UDim2.new(0.5, -110, 0.12, 0)
-banner.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
-banner.BackgroundTransparency = 1
-banner.BorderSizePixel = 0
-banner.Visible = false
-banner.Parent = screenGui
-
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 8)
-corner.Parent = banner
-
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(0, 170, 255)
-stroke.Thickness = 1.5
-stroke.Transparency = 1
-stroke.Parent = banner
-
 local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -12, 1, 0)
-statusLabel.Position = UDim2.new(0, 6, 0, 0)
+statusLabel.Name = "StatusLabel"
+statusLabel.Size = UDim2.new(0, 260, 0, 32)
+statusLabel.Position = UDim2.new(0.5, -130, 0.12, 0)
 statusLabel.BackgroundTransparency = 1
 statusLabel.Font = Enum.Font.Cartoon
-statusLabel.TextSize = 18
-statusLabel.TextColor3 = Color3.fromRGB(245, 248, 255)
+statusLabel.TextSize = 20
+statusLabel.TextColor3 = Color3.fromRGB(0, 170, 255)
+statusLabel.TextStrokeColor3 = Color3.fromRGB(15, 15, 20)
+statusLabel.TextStrokeTransparency = 1
 statusLabel.TextTransparency = 1
+statusLabel.Visible = false
 statusLabel.Text = ""
-statusLabel.Parent = banner
+statusLabel.Parent = screenGui
 
 local hideToken = 0
 
-local function ShowStatusGui(text, accentColor)
+local function ShowStatusGui(text, textColor)
 	hideToken += 1
 	local currentToken = hideToken
 
 	statusLabel.Text = text
-	stroke.Color = accentColor
-	banner.Visible = true
+	statusLabel.TextColor3 = textColor
+	statusLabel.Visible = true
 
 	local fadeInInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	TweenService:Create(banner, fadeInInfo, { BackgroundTransparency = 0.1 }):Play()
-	TweenService:Create(stroke, fadeInInfo, { Transparency = 0 }):Play()
-	TweenService:Create(statusLabel, fadeInInfo, { TextTransparency = 0 }):Play()
+	TweenService:Create(statusLabel, fadeInInfo, {
+		TextTransparency = 0,
+		TextStrokeTransparency = 0.25
+	}):Play()
 
 	task.delay(5, function()
 		if hideToken ~= currentToken then return end
 
 		local fadeOutInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		local tweenBg = TweenService:Create(banner, fadeOutInfo, { BackgroundTransparency = 1 })
-		local tweenStroke = TweenService:Create(stroke, fadeOutInfo, { Transparency = 1 })
-		local tweenText = TweenService:Create(statusLabel, fadeOutInfo, { TextTransparency = 1 })
-
-		tweenBg:Play()
-		tweenStroke:Play()
+		local tweenText = TweenService:Create(statusLabel, fadeOutInfo, {
+			TextTransparency = 1,
+			TextStrokeTransparency = 1
+		})
 		tweenText:Play()
 
-		tweenBg.Completed:Once(function()
+		tweenText.Completed:Once(function()
 			if hideToken == currentToken then
-				banner.Visible = false
+				statusLabel.Visible = false
 			end
 		end)
 	end)
 end
 
+local function ApplyObservationRadius(value)
+	pcall(function()
+		local visionRadius = LocalPlayer:FindFirstChild("VisionRadius")
+		if visionRadius and visionRadius:IsA("ValueBase") then
+			visionRadius.Value = value
+		end
+	end)
+end
+
+local function HandleChatCommand(message)
+	if type(message) ~= "string" then return end
+	local raw = message:match("^%s*ob%s*=%s*(.-)%s*$")
+	if not raw then return end
+
+	local lower = string.lower(raw)
+	if lower == "inf" or lower == "infinite" or lower == "max" then
+		ObservationRadius = math.huge
+		ApplyObservationRadius(ObservationRadius)
+		ShowStatusGui("Obs Radius: INF", Color3.fromRGB(160, 120, 255))
+		return
+	end
+
+	local num = tonumber(raw)
+	if num and num > 0 then
+		ObservationRadius = num
+		ApplyObservationRadius(ObservationRadius)
+		ShowStatusGui("Obs Radius: " .. tostring(num), Color3.fromRGB(160, 120, 255))
+	end
+end
+
+ApplyObservationRadius(ObservationRadius)
+
+LocalPlayer.CharacterAdded:Connect(function()
+	task.wait(0.3)
+	ApplyObservationRadius(ObservationRadius)
+end)
+
+LocalPlayer.Chatted:Connect(HandleChatCommand)
+pcall(function()
+	TextChatService.MessageReceived:Connect(function(textChatMessage)
+		if textChatMessage.TextSource and textChatMessage.TextSource.UserId == LocalPlayer.UserId then
+			HandleChatCommand(textChatMessage.Text)
+		end
+	end)
+end)
+
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if gameProcessed then return end
 
-	if input.KeyCode == Enum.KeyCode.E then
-		AutoGunEnabled = true
-		ShowStatusGui("Auto Gun: ĐÃ BẬT", Color3.fromRGB(0, 170, 255))
-	elseif input.KeyCode == Enum.KeyCode.T then
-		AutoGunEnabled = false
-		ShowStatusGui("Auto Gun: ĐÃ TẮT", Color3.fromRGB(255, 90, 90))
-	elseif input.KeyCode == Enum.KeyCode.N then
-		TargetPlayersEnabled = true
-		ShowStatusGui("Bắn Người: ĐÃ BẬT", Color3.fromRGB(0, 210, 130))
-	elseif input.KeyCode == Enum.KeyCode.K then
-		TargetPlayersEnabled = false
-		ShowStatusGui("Bắn Người: ĐÃ TẮT", Color3.fromRGB(255, 165, 60))
+	if input.KeyCode == Enum.KeyCode.One then
+		TargetNpcsEnabled = not TargetNpcsEnabled
+		if TargetNpcsEnabled then
+			ShowStatusGui("Bắn Quái: ĐÃ BẬT", Color3.fromRGB(0, 170, 255))
+		else
+			ShowStatusGui("Bắn Quái: ĐÃ TẮT", Color3.fromRGB(255, 90, 90))
+		end
+	elseif input.KeyCode == Enum.KeyCode.Two then
+		TargetPlayersEnabled = not TargetPlayersEnabled
+		if TargetPlayersEnabled then
+			ShowStatusGui("Bắn Người: ĐÃ BẬT", Color3.fromRGB(0, 210, 130))
+		else
+			ShowStatusGui("Bắn Người: ĐÃ TẮT", Color3.fromRGB(255, 165, 60))
+		end
 	end
 end)
 
@@ -130,41 +163,61 @@ local function IsAlliedMarine(targetPlayer)
 	return myTeam == "Marines" and targetTeam == "Marines"
 end
 
-local function ConsiderTarget(part, myPos, bestPart, bestPos, minDist)
-	if not part then return bestPart, bestPos, minDist end
-	local dist = (part.Position - myPos).Magnitude
-	if dist < minDist then
-		return part, part.Position, dist
-	end
-	return bestPart, bestPos, minDist
+local function GetActiveGunTool()
+	local character = LocalPlayer.Character
+	local hrp = character and character:FindFirstChild("HumanoidRootPart")
+	if not character or not hrp then return nil, nil end
+
+	local tool = character:FindFirstChildOfClass("Tool")
+	if not tool or tool:GetAttribute("WeaponType") ~= "Gun" then return nil, nil end
+	if string.find(string.lower(tool.Name), "skull guitar", 1, true) then return nil, nil end
+
+	return hrp.Position, tool
 end
 
-local function GetGunTarget()
-	local myChar = LocalPlayer.Character
-	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
-	if not myHRP then return nil, nil end
+local function FireGunAt(targetPos, targetPart)
+	local shootGunEvent = Net and Net:FindFirstChild("RE/ShootGunEvent")
+	if not shootGunEvent or not targetPos or not targetPart then return end
 
-	local myPos = myHRP.Position
+	for i = 1, 3 do
+		shootGunEvent:FireServer(targetPos, { targetPart })
+	end
+end
+
+-- Mục tiêu 1: Chỉ quét người chơi khác (bỏ qua cùng phe Hải quân và có ForceField)
+local function GetPlayerTarget(myPos)
 	local closestPart = nil
 	local closestPos = nil
 	local minDist = 400
 
-	-- 1. Quét người chơi khác (chỉ chạy khi TargetPlayersEnabled = true)
-	if TargetPlayersEnabled then
-		for _, plr in ipairs(Players:GetPlayers()) do
-			if plr ~= LocalPlayer and plr.Character and not IsAlliedMarine(plr) then
-				local char = plr.Character
-				local hum = char:FindFirstChildOfClass("Humanoid")
-				local hasForceField = char:FindFirstChildOfClass("ForceField") ~= nil
-				if hum and hum.Health > 0 and not hasForceField then
-					local targetPart = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head") or char:FindFirstChildWhichIsA("BasePart")
-					closestPart, closestPos, minDist = ConsiderTarget(targetPart, myPos, closestPart, closestPos, minDist)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character and not IsAlliedMarine(plr) then
+			local char = plr.Character
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local hasForceField = char:FindFirstChildOfClass("ForceField") ~= nil
+			if hum and hum.Health > 0 and not hasForceField then
+				local targetPart = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head") or char:FindFirstChildWhichIsA("BasePart")
+				if targetPart then
+					local dist = (targetPart.Position - myPos).Magnitude
+					if dist < minDist then
+						minDist = dist
+						closestPart = targetPart
+						closestPos = targetPart.Position
+					end
 				end
 			end
 		end
 	end
 
-	-- 2. Quét quái / tàu / boss
+	return closestPos, closestPart
+end
+
+-- Mục tiêu 2: Chỉ quét quái / tàu / boss / SeaBeasts
+local function GetNpcTarget(myPos)
+	local closestPart = nil
+	local closestPos = nil
+	local minDist = 400
+
 	if Enemies then
 		for _, enemy in ipairs(Enemies:GetChildren()) do
 			if enemy:FindFirstChild("VehicleSeat") or enemy:FindFirstChild("Engine") then
@@ -173,19 +226,32 @@ local function GetGunTarget()
 
 				if isAlive then
 					local targetPart = enemy:FindFirstChild("Engine") or enemy:FindFirstChild("VehicleSeat") or enemy:FindFirstChildWhichIsA("BasePart")
-					closestPart, closestPos, minDist = ConsiderTarget(targetPart, myPos, closestPart, closestPos, minDist)
+					if targetPart then
+						local dist = (targetPart.Position - myPos).Magnitude
+						if dist < minDist then
+							minDist = dist
+							closestPart = targetPart
+							closestPos = targetPart.Position
+						end
+					end
 				end
 			end
 
 			local hum = enemy:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health > 0 then
 				local targetPart = enemy:FindFirstChild("HumanoidRootPart") or enemy:FindFirstChild("Head") or enemy:FindFirstChildWhichIsA("BasePart")
-				closestPart, closestPos, minDist = ConsiderTarget(targetPart, myPos, closestPart, closestPos, minDist)
+				if targetPart then
+					local dist = (targetPart.Position - myPos).Magnitude
+					if dist < minDist then
+						minDist = dist
+						closestPart = targetPart
+						closestPos = targetPart.Position
+					end
+				end
 			end
 		end
 	end
 
-	-- 3. Quét SeaBeasts
 	local seaBeastsFolder = Workspace:FindFirstChild("SeaBeasts")
 	if seaBeastsFolder then
 		for _, b in ipairs(seaBeastsFolder:GetChildren()) do
@@ -193,7 +259,12 @@ local function GetGunTarget()
 			local healthObj = b:FindFirstChild("Health")
 			if hrp and healthObj and healthObj.Value > 0 then
 				local targetPart = b:FindFirstChild("Leviathan Segment") or hrp
-				closestPart, closestPos, minDist = ConsiderTarget(targetPart, myPos, closestPart, closestPos, minDist)
+				local dist = (targetPart.Position - myPos).Magnitude
+				if dist < minDist then
+					minDist = dist
+					closestPart = targetPart
+					closestPos = targetPart.Position
+				end
 			end
 		end
 	end
@@ -201,31 +272,37 @@ local function GetGunTarget()
 	return closestPos, closestPart
 end
 
-local function ExecuteEncryptedGun()
-	if not AutoGunEnabled then return end
-
-	local character = LocalPlayer.Character
-	if not character then return end
-
-	local tool = character:FindFirstChildOfClass("Tool")
-	if not tool or tool:GetAttribute("WeaponType") ~= "Gun" then return end
-	if string.find(string.lower(tool.Name), "skull guitar", 1, true) then return end
-
-	local targetPos, targetPart = GetGunTarget()
-	if not targetPos or not targetPart then return end
-
-	local shootGunEvent = Net and Net:FindFirstChild("RE/ShootGunEvent")
-	if shootGunEvent then
-		for i = 1, 3 do
-			shootGunEvent:FireServer(targetPos, { targetPart })
-		end
-	end
-end
-
+-- Vòng lặp riêng 1: Bắn người chơi (Phím 2 bật/tắt)
 task.spawn(function()
 	while true do
-		if AutoGunEnabled then
-			pcall(ExecuteEncryptedGun)
+		if TargetPlayersEnabled then
+			pcall(function()
+				local myPos, tool = GetActiveGunTool()
+				if tool then
+					local targetPos, targetPart = GetPlayerTarget(myPos)
+					if targetPos and targetPart then
+						FireGunAt(targetPos, targetPart)
+					end
+				end
+			end)
+		end
+		task.wait(0.005)
+	end
+end)
+
+-- Vòng lặp riêng 2: Bắn quái / boss / tàu / SeaBeasts (Phím 1 bật/tắt)
+task.spawn(function()
+	while true do
+		if TargetNpcsEnabled then
+			pcall(function()
+				local myPos, tool = GetActiveGunTool()
+				if tool then
+					local targetPos, targetPart = GetNpcTarget(myPos)
+					if targetPos and targetPart then
+						FireGunAt(targetPos, targetPart)
+					end
+				end
+			end)
 		end
 		task.wait(0.005)
 	end
@@ -233,8 +310,16 @@ end)
 
 task.spawn(function()
 	while true do
-		if AutoGunEnabled then
-			pcall(ExecuteEncryptedGun)
+		if TargetNpcsEnabled then
+			pcall(function()
+				local myPos, tool = GetActiveGunTool()
+				if tool then
+					local targetPos, targetPart = GetNpcTarget(myPos)
+					if targetPos and targetPart then
+						FireGunAt(targetPos, targetPart)
+					end
+				end
+			end)
 		end
 		task.wait(0.005)
 	end
@@ -242,10 +327,34 @@ end)
 
 task.spawn(function()
 	while true do
-		if AutoGunEnabled then
-			pcall(ExecuteEncryptedGun)
+		if TargetNpcsEnabled then
+			pcall(function()
+				local myPos, tool = GetActiveGunTool()
+				if tool then
+					local targetPos, targetPart = GetNpcTarget(myPos)
+					if targetPos and targetPart then
+						FireGunAt(targetPos, targetPart)
+					end
+				end
+			end)
 		end
 		task.wait(0.005)
 	end
 end)
-
+-- BẮN NGƯỜI --------------------
+task.spawn(function()
+	while true do
+		if TargetPlayersEnabled then
+			pcall(function()
+				local myPos, tool = GetActiveGunTool()
+				if tool then
+					local targetPos, targetPart = GetPlayerTarget(myPos)
+					if targetPos and targetPart then
+						FireGunAt(targetPos, targetPart)
+					end
+				end
+			end)
+		end
+		task.wait(0.005)
+	end
+end)
