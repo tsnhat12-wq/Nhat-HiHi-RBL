@@ -1,231 +1,88 @@
+-- Shoot Gun
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
-local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
-local CoreGui = game:GetService("CoreGui")
-local TextChatService = game:GetService("TextChatService")
-
-pcall(function() setfpscap(40) end)
-
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
-local TargetNpcsEnabled = true    -- Phím 1: Bật/Tắt bắn quái
-local TargetPlayersEnabled = true -- Phím 2: Bật/Tắt bắn người
-local ObservationRadius = 10000   -- Mặc định 10000; gõ chat ob=<số> hoặc ob=inf để đổi
 
-local function GetGuiParent()
-	local ok, res = pcall(function()
-		return gethui and gethui()
-	end)
-	if ok and res then
-		return res
+local Enemies = Workspace:FindFirstChild("Enemies")
+local Net = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
+
+Settings = Settings or {
+	Dragonstorm = false,
+}
+
+local SoulGuitar = false
+
+local function CreateToggleUI()
+	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+	if playerGui:FindFirstChild("DragonToggleGui") then
+		playerGui.DragonToggleGui:Destroy()
 	end
-	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	return playerGui or CoreGui
-end
 
-local guiParent = GetGuiParent()
-local existingGui = guiParent:FindFirstChild("AutoGunStatusGui")
-if existingGui then
-	existingGui:Destroy()
-end
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "DragonToggleGui"
+	screenGui.ResetOnSpawn = false
+	screenGui.Parent = playerGui
 
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "AutoGunStatusGui"
-screenGui.ResetOnSpawn = false
-screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = guiParent
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0,60, 0, 35)
+	frame.Position = UDim2.new(0, 0, 0.4, 0)
+	frame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+	frame.BorderSizePixel = 0
+	frame.Active = true
+	frame.Draggable = true
+	frame.Parent = screenGui
 
-local statusLabel = Instance.new("TextLabel")
-statusLabel.Name = "StatusLabel"
-statusLabel.Size = UDim2.new(0, 260, 0, 32)
-statusLabel.Position = UDim2.new(0.5, -130, 0.12, 0)
-statusLabel.BackgroundTransparency = 1
-statusLabel.Font = Enum.Font.Cartoon
-statusLabel.TextSize = 20
-statusLabel.TextColor3 = Color3.fromRGB(0, 170, 255)
-statusLabel.TextStrokeColor3 = Color3.fromRGB(15, 15, 20)
-statusLabel.TextStrokeTransparency = 1
-statusLabel.TextTransparency = 1
-statusLabel.Visible = false
-statusLabel.Text = ""
-statusLabel.Parent = screenGui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = frame
 
-local hideToken = 0
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(1, -16, 1, -16)
+	btn.Position = UDim2.new(0, 8, 0, 8)
+	btn.Font = Enum.Font.SourceSansBold
+	btn.TextSize = 15
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.BorderSizePixel = 0
+	btn.Parent = frame
 
-local function ShowStatusGui(text, textColor)
-	hideToken += 1
-	local currentToken = hideToken
+	local btnCorner = Instance.new("UICorner")
+	btnCorner.CornerRadius = UDim.new(0, 6)
+	btnCorner.Parent = btn
 
-	statusLabel.Text = text
-	statusLabel.TextColor3 = textColor
-	statusLabel.Visible = true
+	local function refresh()
+		local isOn = Settings.Dragonstorm == true
+		btn.Text = string.format("Auto Gun: %s", isOn and "ON" or "OFF")
+		btn.BackgroundColor3 = isOn and Color3.fromRGB(34, 150, 78) or Color3.fromRGB(160, 45, 52)
+	end
 
-	local fadeInInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	TweenService:Create(statusLabel, fadeInInfo, {
-		TextTransparency = 0,
-		TextStrokeTransparency = 0.25
-	}):Play()
-
-	task.delay(5, function()
-		if hideToken ~= currentToken then return end
-
-		local fadeOutInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		local tweenText = TweenService:Create(statusLabel, fadeOutInfo, {
-			TextTransparency = 1,
-			TextStrokeTransparency = 1
-		})
-		tweenText:Play()
-
-		tweenText.Completed:Once(function()
-			if hideToken == currentToken then
-				statusLabel.Visible = false
-			end
-		end)
+	refresh()
+	btn.MouseButton1Click:Connect(function()
+		Settings.Dragonstorm = not Settings.Dragonstorm
+		refresh()
 	end)
 end
 
-local function ApplyObservationRadius(value)
-	pcall(function()
-		local visionRadius = LocalPlayer:FindFirstChild("VisionRadius")
-		if visionRadius and visionRadius:IsA("ValueBase") then
-			visionRadius.Value = value
-		end
-	end)
-end
+CreateToggleUI()
 
-local function HandleChatCommand(message)
-	if type(message) ~= "string" then return end
-	local raw = message:match("^%s*ob%s*=%s*(.-)%s*$")
-	if not raw then return end
-
-	local lower = string.lower(raw)
-	if lower == "inf" or lower == "infinite" or lower == "max" then
-		ObservationRadius = math.huge
-		ApplyObservationRadius(ObservationRadius)
-		ShowStatusGui("Obs Radius: INF", Color3.fromRGB(160, 120, 255))
-		return
-	end
-
-	local num = tonumber(raw)
-	if num and num > 0 then
-		ObservationRadius = num
-		ApplyObservationRadius(ObservationRadius)
-		ShowStatusGui("Obs Radius: " .. tostring(num), Color3.fromRGB(160, 120, 255))
-	end
-end
-
-ApplyObservationRadius(ObservationRadius)
-
-LocalPlayer.CharacterAdded:Connect(function()
-	task.wait(0.3)
-	ApplyObservationRadius(ObservationRadius)
-end)
-
-LocalPlayer.Chatted:Connect(HandleChatCommand)
-pcall(function()
-	TextChatService.MessageReceived:Connect(function(textChatMessage)
-		if textChatMessage.TextSource and textChatMessage.TextSource.UserId == LocalPlayer.UserId then
-			HandleChatCommand(textChatMessage.Text)
-		end
-	end)
-end)
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then return end
-
-	if input.KeyCode == Enum.KeyCode.One then
-		TargetNpcsEnabled = not TargetNpcsEnabled
-		if TargetNpcsEnabled then
-			ShowStatusGui("Bắn Quái: ĐÃ BẬT", Color3.fromRGB(0, 170, 255))
-		else
-			ShowStatusGui("Bắn Quái: ĐÃ TẮT", Color3.fromRGB(255, 90, 90))
-		end
-	elseif input.KeyCode == Enum.KeyCode.Two then
-		TargetPlayersEnabled = not TargetPlayersEnabled
-		if TargetPlayersEnabled then
-			ShowStatusGui("Bắn Người: ĐÃ BẬT", Color3.fromRGB(0, 210, 130))
-		else
-			ShowStatusGui("Bắn Người: ĐÃ TẮT", Color3.fromRGB(255, 165, 60))
-		end
-	end
-end)
-
-local Modules = ReplicatedStorage:WaitForChild("Modules", 5)
-local Net = Modules and Modules:WaitForChild("Net", 5)
-local Enemies = Workspace:WaitForChild("Enemies", 5)
-
--- Bỏ qua nếu cả mình và mục tiêu đều là Hải quân (Marines)
-local function IsAlliedMarine(targetPlayer)
-	if not targetPlayer then return false end
-	local myTeam = LocalPlayer.Team and LocalPlayer.Team.Name
-	local targetTeam = targetPlayer.Team and targetPlayer.Team.Name
-	return myTeam == "Marines" and targetTeam == "Marines"
-end
-
-local function GetActiveGunTool()
-	local character = LocalPlayer.Character
-	local hrp = character and character:FindFirstChild("HumanoidRootPart")
-	if not character or not hrp then return nil, nil end
-
-	local tool = character:FindFirstChildOfClass("Tool")
-	if not tool or tool:GetAttribute("WeaponType") ~= "Gun" then return nil, nil end
-	if string.find(string.lower(tool.Name), "skull guitar", 1, true) then return nil, nil end
-
-	return hrp.Position, tool
-end
-
-local function FireGunAt(targetPos, targetPart)
-	local shootGunEvent = Net and Net:FindFirstChild("RE/ShootGunEvent")
-	if not shootGunEvent or not targetPos or not targetPart then return end
-
-	for i = 1, 3 do
-		shootGunEvent:FireServer(targetPos, { targetPart })
-	end
-end
-
--- Mục tiêu 1: Chỉ quét người chơi khác (bỏ qua cùng phe Hải quân và có ForceField)
-local function GetPlayerTarget(myPos)
-	local closestPart = nil
-	local closestPos = nil
-	local minDist = 400
-
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LocalPlayer and plr.Character and not IsAlliedMarine(plr) then
-			local char = plr.Character
-			local hum = char:FindFirstChildOfClass("Humanoid")
-			local hasForceField = char:FindFirstChildOfClass("ForceField") ~= nil
-			if hum and hum.Health > 0 and not hasForceField then
-				local targetPart = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head") or char:FindFirstChildWhichIsA("BasePart")
-				if targetPart then
-					local dist = (targetPart.Position - myPos).Magnitude
-					if dist < minDist then
-						minDist = dist
-						closestPart = targetPart
-						closestPos = targetPart.Position
-					end
-				end
-			end
-		end
-	end
-
-	return closestPos, closestPart
-end
-
--- Mục tiêu 2: Chỉ quét quái / tàu / boss / SeaBeasts
 local function GetNpcTarget(myPos)
 	local closestPart = nil
 	local closestPos = nil
 	local minDist = 400
 
-	if Enemies then
-		for _, enemy in ipairs(Enemies:GetChildren()) do
+	local enemiesFolder = Enemies or Workspace:FindFirstChild("Enemies")
+	if enemiesFolder then
+		for _, enemy in ipairs(enemiesFolder:GetChildren()) do
 			if enemy:FindFirstChild("VehicleSeat") or enemy:FindFirstChild("Engine") then
 				local healthObj = enemy:FindFirstChild("Health")
-				local isAlive = not healthObj or (healthObj:IsA("ValueBase") and healthObj.Value > 0) or (healthObj:IsA("Humanoid") and healthObj.Health > 0)
+				local isAlive = not healthObj
+					or (healthObj:IsA("ValueBase") and healthObj.Value > 0)
+					or (healthObj:IsA("Humanoid") and healthObj.Health > 0)
 
 				if isAlive then
-					local targetPart = enemy:FindFirstChild("Engine") or enemy:FindFirstChild("VehicleSeat") or enemy:FindFirstChildWhichIsA("BasePart")
+					local targetPart = enemy:FindFirstChild("Engine")
+						or enemy:FindFirstChild("VehicleSeat")
+						or enemy:FindFirstChildWhichIsA("BasePart")
 					if targetPart then
 						local dist = (targetPart.Position - myPos).Magnitude
 						if dist < minDist then
@@ -239,7 +96,9 @@ local function GetNpcTarget(myPos)
 
 			local hum = enemy:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health > 0 then
-				local targetPart = enemy:FindFirstChild("HumanoidRootPart") or enemy:FindFirstChild("Head") or enemy:FindFirstChildWhichIsA("BasePart")
+				local targetPart = enemy:FindFirstChild("HumanoidRootPart")
+					or enemy:FindFirstChild("Head")
+					or enemy:FindFirstChildWhichIsA("BasePart")
 				if targetPart then
 					local dist = (targetPart.Position - myPos).Magnitude
 					if dist < minDist then
@@ -272,89 +131,212 @@ local function GetNpcTarget(myPos)
 	return closestPos, closestPart
 end
 
--- Vòng lặp riêng 1: Bắn người chơi (Phím 2 bật/tắt)
-task.spawn(function()
-	while true do
-		if TargetPlayersEnabled then
-			pcall(function()
-				local myPos, tool = GetActiveGunTool()
-				if tool then
-					local targetPos, targetPart = GetPlayerTarget(myPos)
-					if targetPos and targetPart then
-						FireGunAt(targetPos, targetPart)
-					end
-				end
-			end)
-		end
-		task.wait(0.005)
-	end
-end)
+local Dragon = {
+	Ready = false,
+	ShootFunc = nil,
+	Index = nil,
+	Limbs = {
+		"Head", "UpperTorso", "LowerTorso",
+		"LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+		"LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg",
+		"HumanoidRootPart"
+	}
+}
 
--- Vòng lặp riêng 2: Bắn quái / boss / tàu / SeaBeasts (Phím 1 bật/tắt)
-task.spawn(function()
-	while true do
-		if TargetNpcsEnabled then
-			pcall(function()
-				local myPos, tool = GetActiveGunTool()
-				if tool then
-					local targetPos, targetPart = GetNpcTarget(myPos)
-					if targetPos and targetPart then
-						FireGunAt(targetPos, targetPart)
+local function InitDragon()
+	if Dragon.Ready then return end
+	if type(debug) ~= "table" or type(debug.getupvalues) ~= "function" then return end
+	local ok = pcall(function()
+		local controller = require(ReplicatedStorage:WaitForChild("Controllers"):WaitForChild("CombatController"))
+		for _, value in ipairs(debug.getupvalues(controller.Attack)) do
+			if type(value) == "function" then
+				for i, upvalue in ipairs(debug.getupvalues(value)) do
+					if upvalue == 727595 then
+						Dragon.ShootFunc = value
+						Dragon.Index = { u25 = i - 3, u21 = i - 2, u24 = i - 1, u20 = i, u22 = i + 1, u23 = i + 2, u26 = i + 3 }
+						break
 					end
 				end
-			end)
+				if Dragon.ShootFunc then break end
+			end
 		end
-		task.wait(0.005)
+	end)
+	if ok and Dragon.ShootFunc then
+		Dragon.Ready = true
 	end
-end)
+end
+
+do
+	local ValidatorRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Validator2")
+	local ShootGunRemote = Net:WaitForChild("RE/ShootGunEvent")
+
+	local shotSeq = 0
+	local lastValidatorSeq = 0
+	local shotQueue = {}
+	local MAX_QUEUE = 16
+
+	local function CanFireGun()
+		if not Settings.Dragonstorm or (type(IsWeaponLocked) == "function" and IsWeaponLocked()) then
+			return false, nil, nil
+		end
+		local char = LocalPlayer.Character
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		if not tool then
+			SoulGuitar = false
+			return false, nil, nil
+		end
+		if tool.Name == "Skull Guitar" then
+			SoulGuitar = true
+			return false, nil, nil
+		end
+		SoulGuitar = false
+		if tool.ToolTip ~= "Gun" then
+			return false, nil, nil
+		end
+		local myRoot = (type(GetHRP) == "function" and GetHRP(LocalPlayer)) or (char and char:FindFirstChild("HumanoidRootPart"))
+		if not myRoot then
+			return false, nil, nil
+		end
+		local targetPos, targetPart = GetNpcTarget(myRoot.Position)
+		if not targetPos or not targetPart or not targetPart.Parent then
+			return false, nil, nil
+		end
+		if (targetPos - myRoot.Position).Magnitude > 450 then
+			return false, nil, nil
+		end
+		return true, targetPos, targetPart
+	end
+
+	-- Vòng lặp 1 (dưới cùng): Gửi Validator2 trước và đẩy dữ liệu vào hàng đợi
+	task.spawn(function()
+		while not Dragon.Ready do
+			InitDragon()
+			task.wait(1)
+		end
+		while true do
+			task.wait(0.01)
+			if not Dragon.ShootFunc or not Dragon.Index then continue end
+			if #shotQueue >= MAX_QUEUE then continue end
+
+			local canFire, targetPos, targetPart = CanFireGun()
+			if not canFire or SoulGuitar then continue end
+
+			local idx = Dragon.Index
+			local u20 = debug.getupvalue(Dragon.ShootFunc, idx.u20)
+			local u21 = debug.getupvalue(Dragon.ShootFunc, idx.u21)
+			local u22 = debug.getupvalue(Dragon.ShootFunc, idx.u22)
+			local u23 = debug.getupvalue(Dragon.ShootFunc, idx.u23)
+			local u24 = debug.getupvalue(Dragon.ShootFunc, idx.u24)
+			local u25 = debug.getupvalue(Dragon.ShootFunc, idx.u25)
+			local u26 = debug.getupvalue(Dragon.ShootFunc, idx.u26)
+
+			local u79 = u25 * u21
+			local u80 = (u24 * u21 + u25 * u20) % u22
+			u80 = (u80 * u22 + u79) % u23
+			u24 = math.floor(u80 / u22)
+			u25 = u80 - u24 * u22
+			u26 += 1
+
+			debug.setupvalue(Dragon.ShootFunc, idx.u24, u24)
+			debug.setupvalue(Dragon.ShootFunc, idx.u25, u25)
+			debug.setupvalue(Dragon.ShootFunc, idx.u26, u26)
+
+			local nextSeq = shotSeq + 1
+			ValidatorRemote:FireServer(math.floor(u80 / u23 * 16777215), u26)
+			lastValidatorSeq = nextSeq
+			shotSeq = nextSeq
+			table.insert(shotQueue, {
+				seq = nextSeq,
+				pos = targetPos,
+				hit = targetPart,
+			})
+		end
+	end)
+
+	-- Vòng lặp 2 (dưới cùng): Gửi RE/ShootGunEvent sau khi Validator2 của lượt đó đã gửi xong
+	task.spawn(function()
+		while true do
+			task.wait(0.005)
+			if not Dragon.Ready or SoulGuitar then
+				table.clear(shotQueue)
+				continue
+			end
+			if not Settings.Dragonstorm or (type(IsWeaponLocked) == "function" and IsWeaponLocked()) then
+				continue
+			end
+
+			local shot = shotQueue[1]
+			if not shot or shot.seq > lastValidatorSeq then continue end
+			table.remove(shotQueue, 1)
+
+			local char = LocalPlayer.Character
+			local tool = char and char:FindFirstChildOfClass("Tool")
+			if not tool or tool.Name == "Skull Guitar" then
+				SoulGuitar = tool and tool.Name == "Skull Guitar" or false
+				continue
+			end
+			if tool.ToolTip ~= "Gun" then continue end
+			if not shot.hit or not shot.hit.Parent then continue end
+
+			ShootGunRemote:FireServer(shot.pos, { shot.hit })
+		end
+	end)
+end
 
 task.spawn(function()
-	while true do
-		if TargetNpcsEnabled then
-			pcall(function()
-				local myPos, tool = GetActiveGunTool()
-				if tool then
-					local targetPos, targetPart = GetNpcTarget(myPos)
-					if targetPos and targetPart then
-						FireGunAt(targetPos, targetPart)
-					end
-				end
-			end)
+		while true do
+			task.wait(0.005)
+			if not Dragon.Ready or SoulGuitar then
+				table.clear(shotQueue)
+				continue
+			end
+			if not Settings.Dragonstorm or (type(IsWeaponLocked) == "function" and IsWeaponLocked()) then
+				continue
+			end
+
+			local shot = shotQueue[1]
+			if not shot or shot.seq > lastValidatorSeq then continue end
+			table.remove(shotQueue, 1)
+
+			local char = LocalPlayer.Character
+			local tool = char and char:FindFirstChildOfClass("Tool")
+			if not tool or tool.Name == "Skull Guitar" then
+				SoulGuitar = tool and tool.Name == "Skull Guitar" or false
+				continue
+			end
+			if tool.ToolTip ~= "Gun" then continue end
+			if not shot.hit or not shot.hit.Parent then continue end
+
+			ShootGunRemote:FireServer(shot.pos, { shot.hit })
 		end
-		task.wait(0.005)
-	end
-end)
+	end)
+end
 
 task.spawn(function()
-	while true do
-		if TargetNpcsEnabled then
-			pcall(function()
-				local myPos, tool = GetActiveGunTool()
-				if tool then
-					local targetPos, targetPart = GetNpcTarget(myPos)
-					if targetPos and targetPart then
-						FireGunAt(targetPos, targetPart)
-					end
-				end
-			end)
+		while true do
+			task.wait(0.005)
+			if not Dragon.Ready or SoulGuitar then
+				table.clear(shotQueue)
+				continue
+			end
+			if not Settings.Dragonstorm or (type(IsWeaponLocked) == "function" and IsWeaponLocked()) then
+				continue
+			end
+
+			local shot = shotQueue[1]
+			if not shot or shot.seq > lastValidatorSeq then continue end
+			table.remove(shotQueue, 1)
+
+			local char = LocalPlayer.Character
+			local tool = char and char:FindFirstChildOfClass("Tool")
+			if not tool or tool.Name == "Skull Guitar" then
+				SoulGuitar = tool and tool.Name == "Skull Guitar" or false
+				continue
+			end
+			if tool.ToolTip ~= "Gun" then continue end
+			if not shot.hit or not shot.hit.Parent then continue end
+
+			ShootGunRemote:FireServer(shot.pos, { shot.hit })
 		end
-		task.wait(0.005)
-	end
-end)
--- BẮN NGƯỜI --------------------
-task.spawn(function()
-	while true do
-		if TargetPlayersEnabled then
-			pcall(function()
-				local myPos, tool = GetActiveGunTool()
-				if tool then
-					local targetPos, targetPart = GetPlayerTarget(myPos)
-					if targetPos and targetPart then
-						FireGunAt(targetPos, targetPart)
-					end
-				end
-			end)
-		end
-		task.wait(0.005)
-	end
-end)
+	end)
+end
