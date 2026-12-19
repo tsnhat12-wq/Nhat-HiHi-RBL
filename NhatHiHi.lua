@@ -1,72 +1,174 @@
 -- Shoot Gun
+local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local LocalPlayer = Players.LocalPlayer
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local Enemies = Workspace:FindFirstChild("Enemies")
 local Net = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
 
 Settings = Settings or {
-	Dragonstorm = false,
-	ShootPlayers = true,
+	Dragonstorm = false, -- Nút trên: bắn quái / Boss / Tàu / SeaBeasts
+	ShootPlayers = false, -- Nút dưới: bắn người
 }
 
 local SoulGuitar = false
+local guiName = "DragonGunToggleGui"
 
 local function CreateToggleUI()
-	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
-	if playerGui:FindFirstChild("DragonToggleGui") then
-		playerGui.DragonToggleGui:Destroy()
-	end
+	if CoreGui:FindFirstChild(guiName) then CoreGui[guiName]:Destroy() end
+	if PlayerGui:FindFirstChild(guiName) then PlayerGui[guiName]:Destroy() end
 
 	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "DragonToggleGui"
+	screenGui.Name = guiName
 	screenGui.ResetOnSpawn = false
-	screenGui.Parent = playerGui
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.new(0, 180, 0, 92)
-	frame.Position = UDim2.new(0, 20, 0.5, -46)
-	frame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-	frame.BorderSizePixel = 0
-	frame.Active = true
-	frame.Draggable = true
-	frame.Parent = screenGui
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = frame
-
-	local function makeBtn(labelPrefix, yPos, key)
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, -16, 0, 34)
-		btn.Position = UDim2.new(0, 8, 0, yPos)
-		btn.Font = Enum.Font.SourceSansBold
-		btn.TextSize = 15
-		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btn.BorderSizePixel = 0
-		btn.Parent = frame
-
-		local btnCorner = Instance.new("UICorner")
-		btnCorner.CornerRadius = UDim.new(0, 6)
-		btnCorner.Parent = btn
-
-		local function refresh()
-			local isOn = Settings[key] == true
-			btn.Text = string.format("%s: %s", labelPrefix, isOn and "ON" or "OFF")
-			btn.BackgroundColor3 = isOn and Color3.fromRGB(34, 150, 78) or Color3.fromRGB(160, 45, 52)
-		end
-
-		refresh()
-		btn.MouseButton1Click:Connect(function()
-			Settings[key] = not Settings[key]
-			refresh()
-		end)
+	local ok = pcall(function()
+		screenGui.Parent = CoreGui
+	end)
+	if not ok or not screenGui.Parent then
+		screenGui.Parent = PlayerGui
 	end
 
-	makeBtn("Auto Gun", 8, "Dragonstorm")
-	makeBtn("Target Players", 50, "ShootPlayers")
+	local mainFrame = Instance.new("Frame")
+	mainFrame.Size = UDim2.new(0, 112, 0, 58)
+	mainFrame.Position = UDim2.new(0.1,0, 0, 0)
+	mainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+	mainFrame.BorderSizePixel = 0
+	mainFrame.Active = true
+	mainFrame.ZIndex = 1
+	mainFrame.Parent = screenGui
+
+	Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 8)
+
+	local uiStroke = Instance.new("UIStroke")
+	uiStroke.Thickness = 1.5
+	uiStroke.Color = Color3.fromRGB(0, 170, 255)
+	uiStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	uiStroke.LineJoinMode = Enum.LineJoinMode.Round
+	uiStroke.Parent = mainFrame
+
+	local refreshers = {}
+
+	local function makeRow(labelText, yPos, settingKey)
+		local rowFrame = Instance.new("Frame")
+		rowFrame.Size = UDim2.new(1, 0, 0, 27)
+		rowFrame.Position = UDim2.new(0, 0, 0, yPos)
+		rowFrame.BackgroundTransparency = 1
+		rowFrame.ZIndex = 2
+		rowFrame.Parent = mainFrame
+
+		local labelBtn = Instance.new("TextButton")
+		labelBtn.Size = UDim2.new(0, 68, 1, 0)
+		labelBtn.Position = UDim2.new(0, 2, 0, 0)
+		labelBtn.BackgroundTransparency = 1
+		labelBtn.Text = labelText
+		labelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		labelBtn.TextSize = 11
+		labelBtn.Font = Enum.Font.Cartoon
+		labelBtn.AutoButtonColor = false
+		labelBtn.ZIndex = 3
+		labelBtn.Parent = rowFrame
+
+		local toggleFrame = Instance.new("Frame")
+		toggleFrame.Size = UDim2.new(0, 32, 0, 16)
+		toggleFrame.Position = UDim2.new(1, -36, 0.5, -8)
+		toggleFrame.BackgroundColor3 = Color3.fromRGB(80, 80, 85)
+		toggleFrame.BorderSizePixel = 0
+		toggleFrame.ZIndex = 2
+		toggleFrame.Parent = rowFrame
+
+		Instance.new("UICorner", toggleFrame).CornerRadius = UDim.new(1, 0)
+
+		local toggleCircle = Instance.new("Frame")
+		toggleCircle.Size = UDim2.new(0, 12, 0, 12)
+		toggleCircle.Position = UDim2.new(0, 2, 0.5, -6)
+		toggleCircle.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		toggleCircle.BorderSizePixel = 0
+		toggleCircle.ZIndex = 3
+		toggleCircle.Parent = toggleFrame
+
+		Instance.new("UICorner", toggleCircle).CornerRadius = UDim.new(1, 0)
+
+		local toggleClickBtn = Instance.new("TextButton")
+		toggleClickBtn.Size = UDim2.new(1, 0, 1, 0)
+		toggleClickBtn.BackgroundTransparency = 1
+		toggleClickBtn.Text = ""
+		toggleClickBtn.AutoButtonColor = false
+		toggleClickBtn.ZIndex = 4
+		toggleClickBtn.Parent = toggleFrame
+
+		local function updateToggle()
+			local info = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+			if Settings[settingKey] then
+				TweenService:Create(toggleFrame, info, { BackgroundColor3 = Color3.fromRGB(0, 140, 230) }):Play()
+				TweenService:Create(toggleCircle, info, { Position = UDim2.new(1, -14, 0.5, -6) }):Play()
+			else
+				TweenService:Create(toggleFrame, info, { BackgroundColor3 = Color3.fromRGB(80, 80, 85) }):Play()
+				TweenService:Create(toggleCircle, info, { Position = UDim2.new(0, 2, 0.5, -6) }):Play()
+			end
+		end
+
+		local lastToggleTime = 0
+		local function onToggle()
+			local now = os.clock()
+			if now - lastToggleTime < 0.12 then return end
+			lastToggleTime = now
+
+			Settings[settingKey] = not Settings[settingKey]
+			updateToggle()
+		end
+
+		labelBtn.MouseButton1Click:Connect(onToggle)
+		toggleClickBtn.MouseButton1Click:Connect(onToggle)
+		table.insert(refreshers, updateToggle)
+	end
+
+	-- Nút trên: bắn quái | Nút dưới: bắn người
+	makeRow("Gun NPC", 2, "Dragonstorm")
+	makeRow("Gun Player", 29, "ShootPlayers")
+
+	-- Kéo thả GUI
+	local dragging = false
+	local dragStart, startPos
+
+	mainFrame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = mainFrame.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			if delta.Magnitude > 6 then
+				mainFrame.Position = UDim2.new(
+					startPos.X.Scale, startPos.X.Offset + delta.X,
+					startPos.Y.Scale, startPos.Y.Offset + delta.Y
+				)
+			end
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch) then
+			dragging = false
+		end
+	end)
+
+	for _, fn in ipairs(refreshers) do
+		fn()
+	end
 end
 
 CreateToggleUI()
@@ -236,7 +338,7 @@ task.spawn(function()
 	end
 end)
 
--- Vòng lặp bắn người chơi riêng (0.01s)
+-- Vòng lặp bắn người chơi (nút dưới - 0.01s)
 task.spawn(function()
 	while true do
 		if Settings.ShootPlayers and not SoulGuitar and Dragon.Ready then
@@ -263,7 +365,7 @@ task.spawn(function()
 	end
 end)
 
--- Vòng lặp bắn NPC / Boss / Tàu / SeaBeasts 1
+-- Vòng lặp bắn NPC / Boss / Tàu / SeaBeasts 1 (nút trên)
 task.spawn(function()
 	while true do
 		if Settings.Dragonstorm and not SoulGuitar and Dragon.Ready then
@@ -290,7 +392,7 @@ task.spawn(function()
 	end
 end)
 
--- Vòng lặp bắn NPC / Boss / Tàu / SeaBeasts 2
+-- Vòng lặp bắn NPC / Boss / Tàu / SeaBeasts 2 (nút trên)
 task.spawn(function()
 	while true do
 		if Settings.Dragonstorm and not SoulGuitar and Dragon.Ready then
@@ -317,7 +419,7 @@ task.spawn(function()
 	end
 end)
 
--- Vòng lặp bắn NPC / Boss / Tàu / SeaBeasts 3
+-- Vòng lặp bắn NPC / Boss / Tàu / SeaBeasts 3 (nút trên)
 task.spawn(function()
 	while true do
 		if Settings.Dragonstorm and not SoulGuitar and Dragon.Ready then
