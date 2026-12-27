@@ -19,6 +19,13 @@ Settings = Settings or {
 local SoulGuitar = false
 local guiName = "DragonGunToggleGui"
 
+local function IsSoulGuitarEquipped(char)
+	local tool = char and char:FindFirstChildOfClass("Tool")
+	local isGuitar = tool ~= nil and tool.Name == "Skull Guitar"
+	SoulGuitar = isGuitar
+	return isGuitar, tool
+end
+
 local function CreateToggleUI()
 	if CoreGui:FindFirstChild(guiName) then CoreGui[guiName]:Destroy() end
 	if PlayerGui:FindFirstChild(guiName) then PlayerGui[guiName]:Destroy() end
@@ -37,7 +44,7 @@ local function CreateToggleUI()
 
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Size = UDim2.new(0, 112, 0, 58)
-	mainFrame.Position = UDim2.new(0.1,0, 0, 0)
+	mainFrame.Position = UDim2.new(0.5, -56, 0.6, 0)
 	mainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
 	mainFrame.BorderSizePixel = 0
 	mainFrame.Active = true
@@ -341,7 +348,7 @@ end)
 -- Vòng lặp bắn người chơi (nút dưới - 0.01s)
 task.spawn(function()
 	while true do
-		if Settings.ShootPlayers and not SoulGuitar and Dragon.Ready then
+		if Settings.ShootPlayers and Dragon.Ready then
 			pcall(function()
 				local char = LocalPlayer.Character
 				local tool = char and char:FindFirstChildOfClass("Tool")
@@ -360,6 +367,8 @@ task.spawn(function()
 					end
 				end
 			end)
+		else
+			SoulGuitar = false
 		end
 		task.wait(0.01)
 	end
@@ -368,7 +377,7 @@ end)
 -- Vòng lặp bắn NPC / Boss / Tàu / SeaBeasts 1 (nút trên)
 task.spawn(function()
 	while true do
-		if Settings.Dragonstorm and not SoulGuitar and Dragon.Ready then
+		if Settings.Dragonstorm and Dragon.Ready then
 			pcall(function()
 				local char = LocalPlayer.Character
 				local tool = char and char:FindFirstChildOfClass("Tool")
@@ -387,6 +396,8 @@ task.spawn(function()
 					end
 				end
 			end)
+		else
+			SoulGuitar = false
 		end
 		task.wait(0.005)
 	end
@@ -395,7 +406,7 @@ end)
 -- Vòng lặp bắn NPC / Boss / Tàu / SeaBeasts 2 (nút trên)
 task.spawn(function()
 	while true do
-		if Settings.Dragonstorm and not SoulGuitar and Dragon.Ready then
+		if Settings.Dragonstorm and Dragon.Ready then
 			pcall(function()
 				local char = LocalPlayer.Character
 				local tool = char and char:FindFirstChildOfClass("Tool")
@@ -414,6 +425,8 @@ task.spawn(function()
 					end
 				end
 			end)
+		else
+			SoulGuitar = false
 		end
 		task.wait(0.005)
 	end
@@ -422,7 +435,7 @@ end)
 -- Vòng lặp bắn NPC / Boss / Tàu / SeaBeasts 3 (nút trên)
 task.spawn(function()
 	while true do
-		if Settings.Dragonstorm and not SoulGuitar and Dragon.Ready then
+		if Settings.Dragonstorm and Dragon.Ready then
 			pcall(function()
 				local char = LocalPlayer.Character
 				local tool = char and char:FindFirstChildOfClass("Tool")
@@ -441,6 +454,8 @@ task.spawn(function()
 					end
 				end
 			end)
+		else
+			SoulGuitar = false
 		end
 		task.wait(0.005)
 	end
